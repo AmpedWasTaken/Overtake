@@ -11,13 +11,22 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: stable
           cache: false
+      - name: Check formatting
+        run: test -z "$(gofmt -l *.go)"
       - run: go vet ./...
+      - name: Check CLI
+        run: |
+          test "$(go run . version)" = '0.3.1'
+          go run . scan --help
+          go run . scan --url http://127.0.0.1:8080/test --dry-run --json
       - name: Build archives and SHA-256 manifest
         run: |
           set -eu
@@ -44,3 +53,21 @@ jobs:
           name: overtake-distribution
           path: dist/
           if-no-files-found: error
+
+      - name: Publish first release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          tag=v0.3.1
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$tag already exists"
+            exit 0
+          fi
+          (cd dist && sha256sum -c SHA256SUMS)
+          gh release create "$tag" dist/*.zip dist/*.tar.gz dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Overtake v0.3.1" \
+            --notes "First public release. A small Go CLI for HTTP race condition testing on compatible, authorized endpoints. Includes sequential and concurrent comparisons, JSON reports and dry-run mode. Download the archive for your OS and architecture and verify it against SHA256SUMS. Findings are candidates and require manual verification."

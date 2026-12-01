@@ -16,6 +16,7 @@ jobs:
           go-version: stable
           cache: false
       - name: Check formatting
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           files=$(gofmt -l *.go)
