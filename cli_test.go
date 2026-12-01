@@ -62,14 +62,22 @@ func TestBannerAndJSON(t *testing.T) {
 		t.Fatal(out.String())
 	}
 	out.Reset()
-	if run(context.Background(),[]string{"demo","--json","--rounds","1"},&out,&errOut,true)!=0 {
+	s:=httptest.NewServer(safeFixture())
+	defer s.Close()
+	if run(context.Background(),[]string{"scan","--url",s.URL,"--json","--rounds","1"},&out,&errOut,true)!=0 {
 		t.Fatal(errOut.String())
 	}
-	var reports []Report
-	if err:=json.Unmarshal(out.Bytes(),&reports);err!=nil || len(reports)!=2 {
-		t.Fatalf("invalid JSON output: %v",err)
+	var report Report
+	if err:=json.Unmarshal(out.Bytes(),&report);err!=nil || report.Verdict!="not_observed" {
+		t.Fatalf("invalid JSON report: %+v %v",report,err)
 	}
-	if reports[1].Verdict!="not_observed" {t.Fatalf("%+v",reports[1])}
+}
+
+func TestUnknownCommand(t *testing.T) {
+	var out,errOut bytes.Buffer
+	if code:=run(context.Background(),[]string{"unknown"},&out,&errOut,false);code!=2 {
+		t.Fatalf("expected exit 2, got %d",code)
+	}
 }
 
 func TestDryRunDoesNotSendRequests(t *testing.T) {

@@ -8,8 +8,6 @@ Multiple successes in the concurrent phase are a candidate only if the baseline 
 
 A candidate is not proof of durable state corruption. Check authoritative application state and rule out fixture mistakes, eventual consistency, replay handling, or an incorrect success signal. A negative result is not proof that races are impossible. The scheduler, server and network stack can all influence the experiment.
 
-The built-in demo compares a check-then-act fixture against a lock-protected operation. It intentionally models a logical race while protecting the Go map from unsafe concurrent memory access.
-
 ## Boundaries
 
 HTTP(S) test services; non-loopback URLs require an explicit authorization attestation. Bounded request counts, no proxy, no redirect following, no credential import. TLS certificate validation remains enabled. Remote testing still requires an endpoint that implements the isolated resource and explicit success contract. Use isolated disposable data. JSON evidence excludes response bodies and URL query strings; do not include sensitive information in path names or the configured success field.
@@ -31,4 +29,4 @@ The application must interpret the X-Overtake-Trial header as a fresh resource i
 | `--strict` | Exit 1 for a candidate, 3 for inconclusive, 2 for invalid input or execution error, 0 otherwise. |
 | `--timeout` | Per-request timeout, default 5s, maximum 30s. |
 
-Without strict mode, a completed report exits 0 regardless of verdict. The built-in demo intentionally includes a candidate. The optional parser benchmark is not part of routine CI. It can be run with `go test -run '^$' -bench . -benchmem ./...`; it measures local parsing, not network throughput or detection accuracy.
+Without strict mode, a completed report exits 0 regardless of verdict. The optional parser benchmark is not part of routine CI. It can be run with `go test -run '^$' -bench . -benchmem ./...`; it measures local parsing, not network throughput or detection accuracy.

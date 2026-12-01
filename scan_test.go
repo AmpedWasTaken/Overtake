@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -109,7 +111,7 @@ func TestConflictCannotCountAsSuccess(t *testing.T) {
 }
 
 func TestStrictAndCancellation(t *testing.T) {
-	s := httptest.NewServer(fixture(false))
+	s := httptest.NewServer(safeFixture())
 	defer s.Close()
 	var out, errOut bytes.Buffer
 	if code := run(context.Background(),[]string{"scan","--url",s.URL,"--strict","--json","--rounds","1"},&out,&errOut,false); code != 0 {
@@ -123,7 +125,7 @@ func TestStrictAndCancellation(t *testing.T) {
 }
 
 func TestSummaryAndOutput(t *testing.T) {
-	s:=httptest.NewServer(fixture(false))
+	s:=httptest.NewServer(safeFixture())
 	defer s.Close()
 	r,err:=scan(context.Background(),Config{URL:s.URL,Body:"{}",Field:"accepted",Requests:2,Rounds:2})
 	if err!=nil || r.Summary.CleanTrials!=2 || r.Summary.RequestsAttempted!=8 || r.Summary.CandidateTrials!=0 || r.Summary.InconclusiveTrials!=0 {
@@ -141,4 +143,23 @@ func BenchmarkParseSuccess(b *testing.B) {
 		ok,err:=parseSuccess(body,"accepted")
 		if err!=nil || !ok {b.Fatal("unexpected result")}
 	}
+}
+
+func safeFixture() http.Handler {
+	var mu sync.Mutex
+	seen:=map[string]bool{}
+	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		id:=r.Header.Get("X-Overtake-Trial")
+		if r.Method!=http.MethodPost || id=="" {
+			http.Error(w,"invalid fixture request",http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		accepted:=!seen[id]
+		seen[id]=true
+		mu.Unlock()
+		w.Header().Set("Content-Type","application/json")
+		if !accepted {w.WriteHeader(http.StatusConflict)}
+		_ = json.NewEncoder(w).Encode(map[string]bool{"accepted":accepted})
+	})
 }

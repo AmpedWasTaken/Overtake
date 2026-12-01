@@ -7,8 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"time"
 )
@@ -71,7 +69,7 @@ func show(w io.Writer,r Report, color bool) {
 func run(ctx context.Context,args []string,out,errOut io.Writer,color bool) int {
 	if len(args)==0 || args[0]=="help" || args[0]=="--help" || args[0]=="-h" {
 		banner(out,color)
-		fmt.Fprintln(out,"  Usage: overtake demo | scan --url URL [--json] | version")
+		fmt.Fprintln(out,"  Usage: overtake scan --url URL [--json] | version")
 		fmt.Fprintln(out,"  Run 'overtake scan --help' for flags.")
 		fmt.Fprintf(out,"  Version: %s\n",version)
 		fmt.Fprintln(out,"  Remote tests require explicit permission and --authorized.")
@@ -81,7 +79,7 @@ func run(ctx context.Context,args []string,out,errOut io.Writer,color bool) int 
 		fmt.Fprintln(out,version)
 		return 0
 	}
-	if args[0]!="scan" && args[0]!="demo" {
+	if args[0]!="scan" {
 		fmt.Fprintln(errOut,"unknown command; use overtake help")
 		return 2
 	}
@@ -96,13 +94,11 @@ func run(ctx context.Context,args []string,out,errOut io.Writer,color bool) int 
 	flags.IntVar(&c.Rounds,"rounds",3,"trial pairs (1–3)")
 	c.Body="{}"
 	c.Field="accepted"
-	if args[0]=="scan" {
-		flags.StringVar(&c.URL,"url","","authorized HTTP(S) test endpoint")
-		flags.BoolVar(&c.Authorized,"authorized",false,"confirm permission to test this exact URL and disposable state")
-		flags.BoolVar(&dryRun,"dry-run",false,"validate configuration and print request budget without network access")
-		flags.StringVar(&c.Body,"body","{}","JSON request body")
-		flags.StringVar(&c.Field,"field","accepted","top-level boolean success field")
-	}
+	flags.StringVar(&c.URL,"url","","authorized HTTP(S) test endpoint")
+	flags.BoolVar(&c.Authorized,"authorized",false,"confirm permission to test this exact URL and disposable state")
+	flags.BoolVar(&dryRun,"dry-run",false,"validate configuration and print request budget without network access")
+	flags.StringVar(&c.Body,"body","{}","JSON request body")
+	flags.StringVar(&c.Field,"field","accepted","top-level boolean success field")
 	if err:=flags.Parse(args[1:]);err!=nil {
 		if errors.Is(err,flag.ErrHelp) {return 0}
 		return 2
@@ -119,39 +115,19 @@ func run(ctx context.Context,args []string,out,errOut io.Writer,color bool) int 
 		return 0
 	}
 	if !*asJSON {banner(out,color)}
-	var reports []Report
-	if args[0]=="demo" {
-		mux:=http.NewServeMux()
-		mux.Handle("/vulnerable",fixture(true))
-		mux.Handle("/safe",fixture(false))
-		s:=httptest.NewServer(mux)
-		defer s.Close()
-		for _,p:=range []string{"/vulnerable","/safe"} {
-			c.URL=s.URL+p
-			r,err:=scan(ctx,c)
-			if err!=nil {fmt.Fprintln(errOut,err);return 2}
-			reports=append(reports,r)
-		}
-	} else {
-		r,err:=scan(ctx,c)
-		if err!=nil {fmt.Fprintln(errOut,err);return 2}
-		reports=append(reports,r)
-	}
+	r,err:=scan(ctx,c)
+	if err!=nil {fmt.Fprintln(errOut,err);return 2}
 	if *asJSON {
 		e:=json.NewEncoder(out)
 		e.SetIndent("","  ")
-		var value any=reports
-		if args[0]=="scan" {value=reports[0]}
-		if err:=e.Encode(value);err!=nil {fmt.Fprintln(errOut,"could not write JSON report");return 2}
+		if err:=e.Encode(r);err!=nil {fmt.Fprintln(errOut,"could not write JSON report");return 2}
 	} else {
-		for _,r:=range reports {show(out,r,color)}
+		show(out,r,color)
 	}
 	if *strict {
-		for _, r := range reports {
-			if r.Verdict == "candidate" || r.Verdict == "repeated_candidate" {return 1}
-		}
-		for _, r := range reports {
-			if r.Verdict == "inconclusive" {return 3}
+		switch r.Verdict {
+		case "candidate","repeated_candidate": return 1
+		case "inconclusive": return 3
 		}
 	}
 	return 0

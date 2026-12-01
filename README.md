@@ -24,21 +24,19 @@ go install github.com/AmpedWasTaken/Overtake@latest
 
 For prebuilt CI binaries and checksummed archives, see [Actions](https://github.com/AmpedWasTaken/Overtake/actions). These are CI artifacts, not signed releases.
 
-## Try it
-
-Run the built-in demo. It starts an isolated local server with a deliberately vulnerable fixture and a safe implementation.
+## CLI
 
 ~~~sh
-overtake demo
+overtake scan --help
 ~~~
 
-Example output (illustrative; ports and results vary):
+Example report format (illustrative, not a live assessment):
 
 ~~~text
   //  OVERTAKE
   HTTP Race Condition Scanner
 
-  Target   http://127.0.0.1:8080/vulnerable
+  Target   https://staging.example.test/test
   Version  0.3.1 | success field: "accepted"
   Lap 1    baseline 1/4 | concurrent 4/4 | candidate
   Lap 2    baseline 1/4 | concurrent 4/4 | candidate
@@ -48,7 +46,7 @@ Example output (illustrative; ports and results vary):
   Next     Verify the result against authoritative server-side state.
 ~~~
 
-The safe fixture is reported separately. Use `overtake demo --json` for machine-readable evidence.
+Use `--json` for machine-readable evidence.
 
 ## How it works
 
@@ -62,7 +60,7 @@ Overtake evaluates an application invariant: only one operation should succeed f
 | --- | --- |
 | `candidate` | Multiple successes in one valid concurrent trial. |
 | `repeated_candidate` | Candidate observed in at least two trials. |
-| `not_observed` | Exactly one success in every valid trial pair. |
+| `not_observed` | Exactly one success in every trial pair, with no inconclusive trials. |
 | `inconclusive` | Invalid baseline, ambiguous response or execution error. |
 
 A candidate requires independent verification against server-side state. A negative result is not proof of safety.
