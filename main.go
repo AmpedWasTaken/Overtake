@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const version = "0.3.1"
+const version = "0.3.2"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -30,7 +30,7 @@ func main() {
 func run(ctx context.Context, args []string, out, errOut io.Writer, color bool) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
 		banner(out, color)
-		fmt.Fprintln(out, "  Usage: overtake scan --url URL [--json] | version")
+		fmt.Fprintln(out, "  Usage: overtake scan --url URL [--json] | inspect --url URL | version")
 		fmt.Fprintln(out, "  Run 'overtake scan --help' for flags.")
 		fmt.Fprintf(out, "  Version: %s\n", version)
 		fmt.Fprintln(out, "  Remote tests require explicit permission and --authorized.")
@@ -40,6 +40,10 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, color bool) 
 	if args[0] == "version" || args[0] == "--version" {
 		fmt.Fprintln(out, version)
 		return 0
+	}
+
+	if args[0] == "inspect" {
+		return runInspect(ctx, args[1:], out, errOut, color)
 	}
 
 	if args[0] != "scan" {
@@ -184,6 +188,9 @@ func show(w io.Writer, report Report, color bool) {
 	fmt.Fprintf(w, "  Result   %s\n", verdict)
 	fmt.Fprintf(w, "  Summary  %d candidate | %d not observed | %d inconclusive | %d requests\n",
 		summary.CandidateTrials, summary.CleanTrials, summary.InconclusiveTrials, summary.RequestsAttempted)
+	if summary.TrialsSkipped > 0 {
+		fmt.Fprintf(w, "  Skipped  %d remaining trials\n", summary.TrialsSkipped)
+	}
 
 	switch report.Verdict {
 	case "candidate", "repeated_candidate":
@@ -191,7 +198,7 @@ func show(w io.Writer, report Report, color bool) {
 	case "not_observed":
 		fmt.Fprintln(w, "  Next     No candidate observed in these trials; not proof of safety.")
 	default:
-		fmt.Fprintln(w, "  Next     Review the baseline, response contract and errors before retesting.")
+		fmt.Fprintln(w, "  Next     Use inspect to check the response format and review the test contract.")
 	}
 	fmt.Fprintln(w)
 }
@@ -199,8 +206,56 @@ func show(w io.Writer, report Report, color bool) {
 func showError(w io.Writer, observations []Observation) {
 	for _, obs := range observations {
 		if obs.Error != "" {
+			if obs.Status != 0 {
+				fmt.Fprintf(w, "           HTTP %d | %s | %d bytes read\n", obs.Status, obs.ContentType, obs.BodyBytes)
+			}
 			fmt.Fprintf(w, "           %s\n", obs.Error)
 			return
 		}
 	}
+}
+
+func runInspect(ctx context.Context, args []string, out, errOut io.Writer, color bool) int {
+	cfg := Config{Body: "{}", Field: "accepted", Requests: 2, Rounds: 1}
+	flags := flag.NewFlagSet("inspect", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+
+	flags.StringVar(&cfg.URL, "url", "", "authorized HTTP(S) endpoint")
+	flags.BoolVar(&cfg.Authorized, "authorized", false, "confirm permission to inspect this URL")
+	flags.DurationVar(&cfg.Timeout, "timeout", 5*time.Second, "request timeout (up to 30s)")
+	asJSON := flags.Bool("json", false, "emit JSON only")
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() != 0 {
+		fmt.Fprintln(errOut, "unexpected positional argument")
+		return 2
+	}
+
+	result, err := inspect(ctx, cfg)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
+	if *asJSON {
+		if err := json.NewEncoder(out).Encode(result); err != nil {
+			return 2
+		}
+		return 0
+	}
+
+	banner(out, color)
+	fmt.Fprintf(out, "  Target   %s\n", result.Target)
+	fmt.Fprintf(out, "  Method   GET\n  HTTP     %d\n", result.Status)
+	fmt.Fprintf(out, "  Type     %s\n  Format   %s\n", result.ContentType, result.Format)
+	fmt.Fprintf(out, "  Size     %d bytes read\n", result.BodyBytes)
+	if result.Truncated {
+		fmt.Fprintln(out, "  Note     Response exceeds inspection limit.")
+	}
+	fmt.Fprintln(out, "  Result   INSPECTION ONLY (no race test performed)")
+	return 0
 }

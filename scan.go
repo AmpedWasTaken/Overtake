@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -30,10 +31,12 @@ type Config struct {
 }
 
 type Observation struct {
-	Status   int    `json:"status,omitempty"`
-	Accepted bool   `json:"accepted"`
-	Millis   int64  `json:"duration_ms"`
-	Error    string `json:"error,omitempty"`
+	Status      int    `json:"status,omitempty"`
+	ContentType string `json:"content_type,omitempty"`
+	BodyBytes   int    `json:"body_bytes,omitempty"`
+	Accepted    bool   `json:"accepted"`
+	Millis      int64  `json:"duration_ms"`
+	Error       string `json:"error,omitempty"`
 }
 
 type Trial struct {
@@ -56,6 +59,7 @@ type Summary struct {
 	CleanTrials        int `json:"not_observed_trials"`
 	InconclusiveTrials int `json:"inconclusive_trials"`
 	RequestsAttempted  int `json:"requests_attempted"`
+	TrialsSkipped      int `json:"trials_skipped"`
 }
 
 func validate(c Config) error {
@@ -105,6 +109,7 @@ func observe(ctx context.Context, client *http.Client, c Config, id string) (o O
 	defer resp.Body.Close()
 
 	o.Status = resp.StatusCode
+	o.ContentType = responseType(resp)
 	if (resp.StatusCode < 200 || resp.StatusCode >= 300) && resp.StatusCode != http.StatusConflict {
 		o.Error = fmt.Sprintf("unexpected HTTP status %d (expected 2xx or 409)", resp.StatusCode)
 		return
@@ -113,6 +118,12 @@ func observe(ctx context.Context, client *http.Client, c Config, id string) (o O
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil || len(b) > maxBody {
 		o.Error = "response unreadable or larger than 64 KiB"
+		return
+	}
+
+	o.BodyBytes = len(b)
+	if !json.Valid(b) {
+		o.Error = "response is not valid JSON; inspect the endpoint before configuring a test"
 		return
 	}
 
@@ -202,19 +213,27 @@ func scan(ctx context.Context, cfg Config) (Report, error) {
 			return report, err
 		}
 
-		trial := Trial{Baseline: make([]Observation, cfg.Requests)}
-		for j := range trial.Baseline {
+		trial := Trial{Baseline: make([]Observation, 0, cfg.Requests)}
+		for j := 0; j < cfg.Requests; j++ {
 			if err := ctx.Err(); err != nil {
 				return report, err
 			}
-			trial.Baseline[j] = observe(ctx, client, cfg, baselineID)
+			obs := observe(ctx, client, cfg, baselineID)
+			trial.Baseline = append(trial.Baseline, obs)
+			if obs.Error != "" {
+				break
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return report, err
 		}
 
 		// A valid baseline must allow exactly one operation.
 		if accepted, ok := count(trial.Baseline); !ok || accepted != 1 {
 			trial.Outcome = "inconclusive"
 			report.Trials = append(report.Trials, trial)
-			continue
+			// Stop on an incompatible baseline rather than repeating invalid requests.
+			break
 		}
 
 		trial.Concurrent = make([]Observation, cfg.Requests)
@@ -237,6 +256,7 @@ func scan(ctx context.Context, cfg Config) (Report, error) {
 		report.Trials = append(report.Trials, trial)
 	}
 
+	report.Summary.TrialsSkipped = cfg.Rounds - len(report.Trials)
 	for _, trial := range report.Trials {
 		report.Summary.RequestsAttempted += len(trial.Baseline) + len(trial.Concurrent)
 		switch trial.Outcome {
@@ -307,4 +327,82 @@ func parseSuccess(body []byte, field string) (bool, error) {
 		return false, errors.New("success field missing")
 	}
 	return accepted, nil
+}
+
+func responseType(resp *http.Response) string {
+	value, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil || value == "" {
+		return "unknown"
+	}
+	return value
+}
+
+type Inspection struct {
+	Target      string `json:"target"`
+	Status      int    `json:"status"`
+	ContentType string `json:"content_type"`
+	BodyBytes   int    `json:"body_bytes"`
+	Truncated   bool   `json:"truncated"`
+	Format      string `json:"format"`
+}
+
+func inspect(ctx context.Context, cfg Config) (Inspection, error) {
+	var result Inspection
+	if err := validate(cfg); err != nil {
+		return result, err
+	}
+
+	target, _ := url.Parse(cfg.URL)
+	target.RawQuery = ""
+	target.ForceQuery = false
+	result.Target = target.String()
+
+	transport := &http.Transport{}
+	defer transport.CloseIdleConnections()
+
+	timeout := cfg.Timeout
+	if timeout == 0 {
+		timeout = 5 * time.Second
+	}
+	client := &http.Client{
+		Transport: transport,
+		Timeout:   timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cfg.URL, nil)
+	if err != nil {
+		return result, errors.New("invalid request URL")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return result, errors.New("HTTP request failed or timed out")
+	}
+	defer resp.Body.Close()
+
+	result.Status = resp.StatusCode
+	result.ContentType = responseType(resp)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err != nil {
+		return result, errors.New("could not read response")
+	}
+	result.Truncated = len(body) > maxBody
+	if result.Truncated {
+		body = body[:maxBody]
+	}
+	result.BodyBytes = len(body)
+	result.Format = "other"
+
+	switch {
+	case !result.Truncated && json.Valid(body):
+		result.Format = "json"
+	case result.ContentType == "text/html" || result.ContentType == "application/xhtml+xml":
+		result.Format = "html"
+	case strings.HasPrefix(result.ContentType, "text/"):
+		result.Format = "text"
+	}
+
+	return result, nil
 }

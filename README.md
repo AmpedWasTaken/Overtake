@@ -21,6 +21,12 @@ Or clone the repository and run `go build -o overtake .`.
 
 ## Usage
 
+Inspect a response using a single GET request before testing. This reports the HTTP status, content type and response format without running a race test.
+
+~~~sh
+overtake inspect --url https://staging.example.test/test --authorized
+~~~
+
 ~~~sh
 overtake scan --help
 ~~~
@@ -44,7 +50,7 @@ Illustrative report:
   HTTP Race Condition Scanner
 
   Target   https://staging.example.test/test
-  Version  0.3.1 | success field: "accepted"
+  Version  0.3.2 | success field: "accepted"
   Lap 1    baseline 1/4 | concurrent 4/4 | candidate
   Lap 2    baseline 1/4 | concurrent 3/4 | candidate
   Lap 3    baseline 1/4 | concurrent 1/4 | not_observed
@@ -53,7 +59,7 @@ Illustrative report:
   Next     Verify the result against authoritative server-side state.
 ~~~
 
-Candidates require verification against server-side state. An inconclusive result means the response or baseline could not be validated. A negative result does not prove an endpoint is safe.
+Candidates require verification against server-side state. An inconclusive result means the response or baseline could not be validated. Invalid baselines stop the scan early; output includes response metadata and skipped trial counts. A negative result does not prove an endpoint is safe.
 
 Only use Overtake on systems and disposable resources you have explicit permission to test.
 
