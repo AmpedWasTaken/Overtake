@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Consolidated overlapping tests and removed the unused secondary logo asset.
+- Keep routine CI focused on tests and builds; parser benchmarks remain optional.
+
 ## 0.3.1
 
 - More readable terminal verdicts, version display, and invalid baseline diagnostics.

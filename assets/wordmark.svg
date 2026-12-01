@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="300" height="90" viewBox="0 0 300 90">
-  <rect width="300" height="90" rx="8" fill="#0d0e10"/>
-  <path d="M24 12h16L23 46H7zM48 12h16L47 46H31z" fill="#ef4444"/>
-  <text x="75" y="39" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="800" font-style="italic" fill="#fff">OVERTAKE</text>
-  <text x="8" y="76" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#a1a1aa">HTTP Race Condition Scanner</text>
-</svg>

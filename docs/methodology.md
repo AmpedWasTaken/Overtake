@@ -31,4 +31,4 @@ The application must interpret the X-Overtake-Trial header as a fresh resource i
 | `--strict` | Exit 1 for a candidate, 3 for inconclusive, 2 for invalid input or execution error, 0 otherwise. |
 | `--timeout` | Per-request timeout, default 5s, maximum 30s. |
 
-Without strict mode, a completed report exits 0 regardless of verdict. The built-in demo intentionally includes a candidate. The parser benchmark can be run with `go test -run '^$' -bench . -benchmem ./...`; it measures local parsing, not network throughput or detection accuracy.
+Without strict mode, a completed report exits 0 regardless of verdict. The built-in demo intentionally includes a candidate. The optional parser benchmark is not part of routine CI. It can be run with `go test -run '^$' -bench . -benchmem ./...`; it measures local parsing, not network throughput or detection accuracy.

@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -53,11 +55,31 @@ func TestStrictInconclusive(t *testing.T) {
 	if code!=3 {t.Fatalf("expected 3, got %d: %s",code,errOut.String())}
 }
 
-func BenchmarkParseSuccess(b *testing.B) {
-	body:=[]byte("{\"accepted\":true,\"metadata\":{\"status\":\"ok\"}}")
-	b.ReportAllocs()
-	for i:=0;i<b.N;i++ {
-		ok,err:=parseSuccess(body,"accepted")
-		if err!=nil || !ok {b.Fatal("unexpected result")}
+func TestBannerAndJSON(t *testing.T) {
+	var out,errOut bytes.Buffer
+	if run(context.Background(),[]string{"help"},&out,&errOut,false)!=0 ||
+		!strings.Contains(out.String(),"//  OVERTAKE") || strings.Contains(out.String(),"\x1b") {
+		t.Fatal(out.String())
+	}
+	out.Reset()
+	if run(context.Background(),[]string{"demo","--json","--rounds","1"},&out,&errOut,true)!=0 {
+		t.Fatal(errOut.String())
+	}
+	var reports []Report
+	if err:=json.Unmarshal(out.Bytes(),&reports);err!=nil || len(reports)!=2 {
+		t.Fatalf("invalid JSON output: %v",err)
+	}
+	if reports[1].Verdict!="not_observed" {t.Fatalf("%+v",reports[1])}
+}
+
+func TestDryRunDoesNotSendRequests(t *testing.T) {
+	var calls atomic.Int32
+	s:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){calls.Add(1)}))
+	defer s.Close()
+	var out, errOut bytes.Buffer
+	code:=run(context.Background(),[]string{"scan","--url",s.URL,"--dry-run","--json"},&out,&errOut,false)
+	var result struct {DryRun bool `json:"dry_run"`; MaxRequests int `json:"max_requests"`}
+	if code!=0 || json.Unmarshal(out.Bytes(),&result)!=nil || !result.DryRun || result.MaxRequests!=24 || calls.Load()!=0 {
+		t.Fatalf("code=%d output=%s errors=%s requests=%d",code,out.String(),errOut.String(),calls.Load())
 	}
 }
