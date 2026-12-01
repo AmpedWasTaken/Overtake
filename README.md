@@ -1,36 +1,43 @@
 <p align="center">
-  <img src="assets/header.svg" alt="Overtake: HTTP Race Condition Scanner" width="100%">
+  <img src="assets/header.svg" alt="Overtake" width="100%">
 </p>
 
 <p align="center">
-  <a href="https://github.com/AmpedWasTaken/Overtake/actions/workflows/ci.yml"><img src="https://github.com/AmpedWasTaken/Overtake/actions/workflows/ci.yml/badge.svg" alt="Go CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.22 or later">
+  <a href="https://github.com/AmpedWasTaken/Overtake/actions/workflows/ci.yml"><img src="https://github.com/AmpedWasTaken/Overtake/actions/workflows/ci.yml/badge.svg" alt="Build"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT"></a>
 </p>
 
-# Overtake
-
-A lightweight Go CLI for identifying HTTP race-condition candidates in authorized application tests. It compares sequential and concurrent requests using an explicit success condition, so a successful HTTP status alone is not treated as a vulnerability.
-
-No external Go dependencies. Runs on Linux, macOS and Windows.
+Overtake is a small HTTP race condition scanner written in Go. It compares sequential and concurrent requests to identify operations that succeed more than once when they should only succeed once.
 
 ## Install
 
-Requires Go 1.22 or later.
+Requires Go 1.22 or newer.
 
 ~~~sh
 go install github.com/AmpedWasTaken/Overtake@latest
 ~~~
 
-For prebuilt CI binaries and checksummed archives, see [Actions](https://github.com/AmpedWasTaken/Overtake/actions). These are CI artifacts, not signed releases.
+Or clone the repository and run `go build -o overtake .`.
 
-## CLI
+## Usage
 
 ~~~sh
 overtake scan --help
 ~~~
 
-Example report format (illustrative, not a live assessment):
+Overtake works with local and authorized remote HTTP(S) test endpoints. The endpoint must accept POST JSON, return a boolean success field (default: `accepted`), and use `X-Overtake-Trial` to isolate fresh disposable test resources. Accepted responses must use HTTP 2xx; rejected responses can use 2xx or 409. Ordinary endpoints without this contract are not supported.
+
+Check a configuration without sending requests:
+
+~~~sh
+overtake scan --url https://staging.example.test/test --authorized --dry-run
+~~~
+
+Use `--json` for JSON output and `--strict` for CI exit codes (0: not observed, 1: candidate, 2: execution/input error, 3: inconclusive).
+
+## Output
+
+Illustrative report:
 
 ~~~text
   //  OVERTAKE
@@ -39,52 +46,17 @@ Example report format (illustrative, not a live assessment):
   Target   https://staging.example.test/test
   Version  0.3.1 | success field: "accepted"
   Lap 1    baseline 1/4 | concurrent 4/4 | candidate
-  Lap 2    baseline 1/4 | concurrent 4/4 | candidate
-  Lap 3    baseline 1/4 | concurrent 3/4 | candidate
+  Lap 2    baseline 1/4 | concurrent 3/4 | candidate
+  Lap 3    baseline 1/4 | concurrent 1/4 | not_observed
   Result   REPEATED CANDIDATE
-  Summary  3 candidate | 0 not observed | 0 inconclusive | 24 requests
+  Summary  2 candidate | 1 not observed | 0 inconclusive | 24 requests
   Next     Verify the result against authoritative server-side state.
 ~~~
 
-Use `--json` for machine-readable evidence.
+Candidates require verification against server-side state. An inconclusive result means the response or baseline could not be validated. A negative result does not prove an endpoint is safe.
 
-## How it works
+Only use Overtake on systems and disposable resources you have explicit permission to test.
 
-Overtake evaluates an application invariant: only one operation should succeed for each isolated test resource.
+## License
 
-1. Establish a sequential baseline with exactly one accepted operation.
-2. Compare the concurrent trial against the same invariant on a fresh resource.
-3. Report the evidence and distinguish candidates from inconclusive results.
-
-| Verdict | Meaning |
-| --- | --- |
-| `candidate` | Multiple successes in one valid concurrent trial. |
-| `repeated_candidate` | Candidate observed in at least two trials. |
-| `not_observed` | Exactly one success in every trial pair, with no inconclusive trials. |
-| `inconclusive` | Invalid baseline, ambiguous response or execution error. |
-
-A candidate requires independent verification against server-side state. A negative result is not proof of safety.
-
-## Authorized assessments
-
-Overtake supports local and remote HTTP(S) test endpoints. A compatible endpoint must accept POST JSON, return a top-level boolean success field, and use the `X-Overtake-Trial` header to isolate fresh disposable test resources. It is not a scanner for arbitrary URLs without that contract.
-
-Validate a configuration without sending requests:
-
-~~~sh
-overtake scan --url https://staging.example.test/test --authorized --dry-run
-~~~
-
-Run `overtake scan --help` for options, including JSON output, a configurable timeout and strict CI exit codes. Requests are bounded, redirects are not followed, and TLS certificates are verified. Only test systems and disposable resources you are explicitly authorized to assess.
-
-See [methodology and limitations](docs/methodology.md) for the full endpoint contract and result interpretation.
-
-## Development
-
-~~~sh
-go vet ./...
-go test -race ./...
-go build -o overtake .
-~~~
-
-[Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [MIT license](LICENSE)
+[MIT](LICENSE)

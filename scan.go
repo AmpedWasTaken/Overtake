@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -19,42 +20,42 @@ import (
 const maxBody = 64 << 10
 
 type Config struct {
-	URL string
-	Body string
-	Field string
-	Requests int
-	Rounds int
+	URL        string
+	Body       string
+	Field      string
+	Requests   int
+	Rounds     int
 	Authorized bool
-	Timeout time.Duration
+	Timeout    time.Duration
 }
 
 type Observation struct {
-	Status int    `json:"status,omitempty"`
-	Accepted bool `json:"accepted"`
-	Millis int64  `json:"duration_ms"`
-	Error string  `json:"error,omitempty"`
+	Status   int    `json:"status,omitempty"`
+	Accepted bool   `json:"accepted"`
+	Millis   int64  `json:"duration_ms"`
+	Error    string `json:"error,omitempty"`
 }
 
 type Trial struct {
-	Baseline []Observation `json:"baseline"`
+	Baseline   []Observation `json:"baseline"`
 	Concurrent []Observation `json:"concurrent"`
-	Outcome string `json:"outcome"`
+	Outcome    string        `json:"outcome"`
 }
 
 type Report struct {
-	Version string `json:"version"`
-	Target string `json:"target"`
-	Field string `json:"success_field"`
-	Trials []Trial `json:"trials"`
-	Verdict string `json:"verdict"`
+	Version string  `json:"version"`
+	Target  string  `json:"target"`
+	Field   string  `json:"success_field"`
+	Trials  []Trial `json:"trials"`
+	Verdict string  `json:"verdict"`
 	Summary Summary `json:"summary"`
 }
 
 type Summary struct {
-	CandidateTrials int `json:"candidate_trials"`
-	CleanTrials int `json:"not_observed_trials"`
+	CandidateTrials    int `json:"candidate_trials"`
+	CleanTrials        int `json:"not_observed_trials"`
 	InconclusiveTrials int `json:"inconclusive_trials"`
-	RequestsAttempted int `json:"requests_attempted"`
+	RequestsAttempted  int `json:"requests_attempted"`
 }
 
 func validate(c Config) error {
@@ -71,7 +72,7 @@ func validate(c Config) error {
 		return errors.New("timeout must not exceed 30 seconds")
 	}
 	if c.Requests < 2 || c.Requests > 8 || c.Rounds < 1 || c.Rounds > 3 {
-		return errors.New("requests must be 2–8 and rounds 1–3")
+		return errors.New("requests must be 2-8 and rounds 1-3")
 	}
 	if c.Field == "" || len(c.Body) > maxBody || !json.Valid([]byte(c.Body)) {
 		return errors.New("expected a nonempty success field and valid JSON body up to 64 KiB")
@@ -260,4 +261,50 @@ func scan(ctx context.Context, cfg Config) (Report, error) {
 	}
 
 	return report, nil
+}
+
+// Reject duplicate success fields rather than trusting the last value.
+func parseSuccess(body []byte, field string) (bool, error) {
+	d := json.NewDecoder(bytes.NewReader(body))
+	t, err := d.Token()
+	if err != nil || t != json.Delim('{') {
+		return false, errors.New("expected JSON object")
+	}
+	found := false
+	accepted := false
+	for d.More() {
+		key, err := d.Token()
+		if err != nil {
+			return false, errors.New("invalid JSON object")
+		}
+		var value json.RawMessage
+		if err := d.Decode(&value); err != nil {
+			return false, errors.New("invalid JSON value")
+		}
+		if key != field {
+			continue
+		}
+		if found {
+			return false, errors.New("duplicate success field")
+		}
+		found = true
+		switch string(bytes.TrimSpace(value)) {
+		case "true":
+			accepted = true
+		case "false":
+		default:
+			return false, errors.New("success field is not boolean")
+		}
+	}
+	t, err = d.Token()
+	if err != nil || t != json.Delim('}') {
+		return false, errors.New("invalid JSON object")
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return false, errors.New("unexpected trailing JSON data")
+	}
+	if !found {
+		return false, errors.New("success field missing")
+	}
+	return accepted, nil
 }

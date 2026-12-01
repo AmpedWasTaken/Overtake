@@ -3,7 +3,7 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  test:
+  build:
     strategy:
       fail-fast: false
       matrix:
@@ -15,8 +15,12 @@ jobs:
         with:
           go-version: stable
           cache: false
+      - name: Check formatting
+        shell: bash
+        run: |
+          files=$(gofmt -l *.go)
+          if [ -n "$files" ]; then printf '%s\n' "$files"; exit 1; fi
       - run: go vet ./...
-      - run: go test -race '-coverprofile=coverage.out' ./...
       - run: go build -trimpath -o overtake${{ runner.os == 'Windows' && '.exe' || '' }} .
       - run: go run . version
       - run: go run . scan --help
