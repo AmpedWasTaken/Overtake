@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "0.3.0"
+const version = "0.3.1"
 const maxBody = 64 << 10
 
 type Config struct {
@@ -263,11 +263,13 @@ func banner(w io.Writer, color bool) {
 
 func show(w io.Writer,r Report, color bool) {
 	fmt.Fprintf(w,"  Target   %s\n",r.Target)
+	fmt.Fprintf(w,"  Version  %s | success field: %q\n",r.Version,r.Field)
 	for i,t:=range r.Trials {
 		b,bok:=count(t.Baseline)
 		c,cok:=count(t.Concurrent)
 		if len(t.Concurrent)==0 {
-			fmt.Fprintf(w,"  Lap %d    concurrent phase skipped (invalid baseline)\n",i+1)
+			fmt.Fprintf(w,"  Lap %d    INCONCLUSIVE: concurrent phase skipped\n",i+1)
+			if bok {fmt.Fprintf(w,"           baseline accepted %d/%d; expected exactly 1\n",b,len(t.Baseline))}
 			for _, obs := range t.Baseline {
 				if obs.Error != "" {fmt.Fprintf(w,"           %s\n",obs.Error); break}
 			}
@@ -284,10 +286,10 @@ func show(w io.Writer,r Report, color bool) {
 		}
 		fmt.Fprintf(w,"  Lap %d    baseline %d/%d | concurrent %d/%d | %s\n",i+1,b,len(t.Baseline),c,len(t.Concurrent),t.Outcome)
 	}
-	v:=r.Verdict
+	v:=strings.ToUpper(strings.ReplaceAll(r.Verdict,"_"," "))
 	if color {
 		code:="33"
-		if v=="not_observed" {code="32"} else if strings.Contains(v,"candidate") {code="31"}
+		if r.Verdict=="not_observed" {code="32"} else if strings.Contains(r.Verdict,"candidate") {code="31"}
 		v="\x1b["+code+"m"+v+"\x1b[0m"
 	}
 	fmt.Fprintf(w,"  Result   %s\n",v)
@@ -308,6 +310,7 @@ func run(ctx context.Context,args []string,out,errOut io.Writer,color bool) int 
 		banner(out,color)
 		fmt.Fprintln(out,"  Usage: overtake demo | scan --url URL [--json] | version")
 		fmt.Fprintln(out,"  Run 'overtake scan --help' for flags.")
+		fmt.Fprintf(out,"  Version: %s\n",version)
 		fmt.Fprintln(out,"  Remote tests require explicit permission and --authorized.")
 		return 0
 	}
@@ -376,7 +379,7 @@ func run(ctx context.Context,args []string,out,errOut io.Writer,color bool) int 
 		e.SetIndent("","  ")
 		var value any=reports
 		if args[0]=="scan" {value=reports[0]}
-		if err:=e.Encode(value);err!=nil {fmt.Fprintln(errOut,err);return 2}
+		if err:=e.Encode(value);err!=nil {fmt.Fprintln(errOut,"could not write JSON report");return 2}
 	} else {
 		for _,r:=range reports {show(out,r,color)}
 	}

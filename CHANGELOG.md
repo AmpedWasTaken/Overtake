@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- More readable terminal verdicts, version display, and invalid baseline diagnostics.
+- Regression tests for output and strict exit status; response parser microbenchmark.
+- Manual/tag-triggered packaging for six OS/architecture combinations with SHA-256 manifests.
+
 ## 0.3.0
 
 - Authorized remote HTTP(S) endpoint support with explicit operator attestation.

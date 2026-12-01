@@ -67,7 +67,7 @@ Use `--strict` to opt into meaningful CI exit codes: 0 = not observed, 1 = candi
 
 ## Build and verification
 
-The CI workflow uses the stable Go toolchain to run vet, race-enabled tests, and native builds on Linux, Windows and macOS. Download the corresponding executable from a successful Actions run. These are CI artifacts, not signed releases.
+The CI workflow uses the stable Go toolchain to run vet, race-enabled tests, and native builds on Linux, Windows and macOS. Download the corresponding executable from a successful Actions run. These are CI artifacts, not signed releases. The [Package binaries workflow](https://github.com/AmpedWasTaken/Overtake/actions/workflows/package.yml) can also produce ZIP and tar.gz archives for Linux, macOS and Windows (amd64 and arm64), with a SHA256SUMS manifest. Packaging can be triggered manually or by a version tag; it does not automatically publish a GitHub Release. Verify checksums against the manifest before using downloaded artifacts.
 
 Overtake detects application-level logical races, not Go memory races. The Go race detector verifies Overtake's own implementation, independently of the HTTP experiment.
 
@@ -76,3 +76,7 @@ See [the methodology](docs/methodology.md) for the test contract and limitations
 ## Output
 
 Human-readable output includes trial outcomes, candidate/clean/inconclusive counts, total attempted requests and a next step. JSON reports include the same summary and per-request evidence. `--dry-run` validates the request budget without opening a connection. `--timeout` sets the per-request deadline (maximum 30 seconds).
+
+## Benchmarks
+
+Run `go test -run '^$' -bench . -benchmem ./...` to measure the response parser. These microbenchmarks measure local parser behavior, not real-world detection accuracy or network throughput.
