@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Simplified the entry point and CLI, removed duplicate summary logic, and cleaned up source formatting.
+
 - Removed the built-in demo command and runtime fixture; isolated fixtures are test-only.
 
 - Consolidated overlapping tests and removed the unused secondary logo asset.

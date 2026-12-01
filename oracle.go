@@ -7,8 +7,7 @@ import (
 	"io"
 )
 
-// parseSuccess rejects ambiguous or duplicated fields instead of silently
-// accepting the last occurrence, as ordinary map decoding would.
+// Reject duplicate success fields rather than trusting the last value.
 func parseSuccess(body []byte, field string) (bool, error) {
 	d := json.NewDecoder(bytes.NewReader(body))
 	t, err := d.Token()

@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-const version = "0.3.1"
 const maxBody = 64 << 10
 
 type Config struct {
@@ -94,6 +93,7 @@ func observe(ctx context.Context, client *http.Client, c Config, id string) (o O
 		o.Error = err.Error()
 		return
 	}
+
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Overtake-Trial", id)
 	resp, err := client.Do(req)
@@ -102,16 +102,19 @@ func observe(ctx context.Context, client *http.Client, c Config, id string) (o O
 		return
 	}
 	defer resp.Body.Close()
+
 	o.Status = resp.StatusCode
 	if (resp.StatusCode < 200 || resp.StatusCode >= 300) && resp.StatusCode != http.StatusConflict {
 		o.Error = fmt.Sprintf("unexpected HTTP status %d (expected 2xx or 409)", resp.StatusCode)
 		return
 	}
+
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil || len(b) > maxBody {
 		o.Error = "response unreadable or larger than 64 KiB"
 		return
 	}
+
 	accepted, err := parseSuccess(b, c.Field)
 	if err != nil {
 		o.Error = err.Error()
@@ -153,71 +156,108 @@ func classify(t Trial) string {
 	return "not_observed"
 }
 
-func scan(ctx context.Context, c Config) (Report, error) {
-	r := Report{Version:version, Field:c.Field}
-	if err := validate(c); err != nil {
-		return r, err
+func scan(ctx context.Context, cfg Config) (Report, error) {
+	report := Report{Version: version, Field: cfg.Field}
+	if err := validate(cfg); err != nil {
+		return report, err
 	}
-	u, _ := url.Parse(c.URL)
-	u.RawQuery = ""
-	u.ForceQuery = false
-	r.Target = u.String()
-	transport := &http.Transport{Proxy:nil, MaxConnsPerHost:c.Requests,
-		IdleConnTimeout:5*time.Second}
+
+	// Do not include query parameters in reports.
+	target, _ := url.Parse(cfg.URL)
+	target.RawQuery = ""
+	target.ForceQuery = false
+	report.Target = target.String()
+
+	transport := &http.Transport{
+		Proxy:            nil,
+		MaxConnsPerHost:  cfg.Requests,
+		IdleConnTimeout: 5 * time.Second,
+	}
 	defer transport.CloseIdleConnections()
-	timeout := c.Timeout
-	if timeout == 0 {timeout = 5*time.Second}
-	client := &http.Client{Transport:transport, Timeout:timeout,
-		CheckRedirect:func(*http.Request, []*http.Request) error {return http.ErrUseLastResponse}}
-	candidates, clean := 0, 0
-	for i:=0; i<c.Rounds; i++ {
-		if err:=ctx.Err(); err!=nil {return r,err}
-		bid, err := trialID()
-		if err != nil {return r,err}
-		cid, err := trialID()
-		if err != nil {return r,err}
-		t := Trial{Baseline:make([]Observation,c.Requests), Concurrent:make([]Observation,c.Requests)}
-		for j := range t.Baseline {
-			if err := ctx.Err(); err != nil {return r, err}
-			t.Baseline[j] = observe(ctx,client,c,bid)
+
+	timeout := cfg.Timeout
+	if timeout == 0 {
+		timeout = 5 * time.Second
+	}
+	client := &http.Client{
+		Transport: transport,
+		Timeout:   timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	for i := 0; i < cfg.Rounds; i++ {
+		if err := ctx.Err(); err != nil {
+			return report, err
 		}
-		if n, ok := count(t.Baseline); !ok || n != 1 {
-			t.Concurrent = nil
-			t.Outcome = "inconclusive"
-			r.Trials = append(r.Trials,t)
+
+		baselineID, err := trialID()
+		if err != nil {
+			return report, err
+		}
+		concurrentID, err := trialID()
+		if err != nil {
+			return report, err
+		}
+
+		trial := Trial{Baseline: make([]Observation, cfg.Requests)}
+		for j := range trial.Baseline {
+			if err := ctx.Err(); err != nil {
+				return report, err
+			}
+			trial.Baseline[j] = observe(ctx, client, cfg, baselineID)
+		}
+
+		// A valid baseline must allow exactly one operation.
+		if accepted, ok := count(trial.Baseline); !ok || accepted != 1 {
+			trial.Outcome = "inconclusive"
+			report.Trials = append(report.Trials, trial)
 			continue
 		}
+
+		trial.Concurrent = make([]Observation, cfg.Requests)
 		var wg sync.WaitGroup
-		for j := range t.Concurrent {
+
+		for j := range trial.Concurrent {
 			wg.Add(1)
 			go func(j int) {
 				defer wg.Done()
-				t.Concurrent[j] = observe(ctx,client,c,cid)
+				trial.Concurrent[j] = observe(ctx, client, cfg, concurrentID)
 			}(j)
 		}
 		wg.Wait()
-		if err:=ctx.Err(); err!=nil {return r,err}
-		t.Outcome = classify(t)
-		switch t.Outcome {
-		case "candidate": candidates++
-		case "not_observed": clean++
-		}
-		r.Trials=append(r.Trials,t)
-	}
-	for _, t := range r.Trials {
-		r.Summary.RequestsAttempted += len(t.Baseline)+len(t.Concurrent)
-		switch t.Outcome {
-		case "candidate": r.Summary.CandidateTrials++
-		case "not_observed": r.Summary.CleanTrials++
-		default: r.Summary.InconclusiveTrials++
-		}
-	}
-	switch {
-	case candidates>=2: r.Verdict="repeated_candidate"
-	case candidates==1: r.Verdict="candidate"
-	case clean==c.Rounds: r.Verdict="not_observed"
-	default: r.Verdict="inconclusive"
-	}
-	return r,nil
-}
 
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
+
+		trial.Outcome = classify(trial)
+		report.Trials = append(report.Trials, trial)
+	}
+
+	for _, trial := range report.Trials {
+		report.Summary.RequestsAttempted += len(trial.Baseline) + len(trial.Concurrent)
+		switch trial.Outcome {
+		case "candidate":
+			report.Summary.CandidateTrials++
+		case "not_observed":
+			report.Summary.CleanTrials++
+		default:
+			report.Summary.InconclusiveTrials++
+		}
+	}
+
+	switch {
+	case report.Summary.CandidateTrials >= 2:
+		report.Verdict = "repeated_candidate"
+	case report.Summary.CandidateTrials == 1:
+		report.Verdict = "candidate"
+	case report.Summary.CleanTrials == cfg.Rounds:
+		report.Verdict = "not_observed"
+	default:
+		report.Verdict = "inconclusive"
+	}
+
+	return report, nil
+}
