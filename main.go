@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "0.1.0"
+const version = "0.2.0"
 const maxBody = 64 << 10
 
 type Config struct {
@@ -60,7 +60,7 @@ func validate(c Config) error {
 	}
 	ip := net.ParseIP(u.Hostname())
 	if ip == nil || !ip.IsLoopback() {
-		return errors.New("v0.1 accepts literal loopback addresses only (127.0.0.1 or [::1])")
+		return errors.New("Overtake accepts literal loopback addresses only (127.0.0.1 or [::1])")
 	}
 	if c.Requests < 2 || c.Requests > 8 || c.Rounds < 1 || c.Rounds > 3 {
 		return errors.New("requests must be 2–8 and rounds 1–3")
@@ -89,13 +89,13 @@ func observe(ctx context.Context, client *http.Client, c Config, id string) (o O
 	req.Header.Set("X-Overtake-Trial", id)
 	resp, err := client.Do(req)
 	if err != nil {
-		o.Error = err.Error()
+		o.Error = "HTTP request failed or timed out"
 		return
 	}
 	defer resp.Body.Close()
 	o.Status = resp.StatusCode
-	if resp.StatusCode >= 300 && resp.StatusCode < 400 || resp.StatusCode >= 500 {
-		o.Error = "redirect or server error"
+	if (resp.StatusCode < 200 || resp.StatusCode >= 300) && resp.StatusCode != http.StatusConflict {
+		o.Error = "unexpected HTTP status (expected 2xx or 409)"
 		return
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
@@ -103,17 +103,16 @@ func observe(ctx context.Context, client *http.Client, c Config, id string) (o O
 		o.Error = "response unreadable or larger than 64 KiB"
 		return
 	}
-	var obj map[string]json.RawMessage
-	if json.Unmarshal(b, &obj) != nil {
-		o.Error = "expected JSON object"
+	accepted, err := parseSuccess(b, c.Field)
+	if err != nil {
+		o.Error = err.Error()
 		return
 	}
-	raw := strings.TrimSpace(string(obj[c.Field]))
-	if raw != "true" && raw != "false" {
-		o.Error = "success field missing or not boolean"
+	if accepted && resp.StatusCode == http.StatusConflict {
+		o.Error = "conflicting success signal and HTTP status"
 		return
 	}
-	o.Accepted = raw == "true"
+	o.Accepted = accepted
 	return
 }
 
@@ -146,10 +145,14 @@ func classify(t Trial) string {
 }
 
 func scan(ctx context.Context, c Config) (Report, error) {
-	r := Report{Version:version, Target:c.URL, Field:c.Field}
+	r := Report{Version:version, Field:c.Field}
 	if err := validate(c); err != nil {
 		return r, err
 	}
+	u, _ := url.Parse(c.URL)
+	u.RawQuery = ""
+	u.ForceQuery = false
+	r.Target = u.String()
 	transport := &http.Transport{Proxy:nil, MaxConnsPerHost:c.Requests,
 		IdleConnTimeout:5*time.Second}
 	defer transport.CloseIdleConnections()
@@ -164,7 +167,14 @@ func scan(ctx context.Context, c Config) (Report, error) {
 		if err != nil {return r,err}
 		t := Trial{Baseline:make([]Observation,c.Requests), Concurrent:make([]Observation,c.Requests)}
 		for j := range t.Baseline {
+			if err := ctx.Err(); err != nil {return r, err}
 			t.Baseline[j] = observe(ctx,client,c,bid)
+		}
+		if n, ok := count(t.Baseline); !ok || n != 1 {
+			t.Concurrent = nil
+			t.Outcome = "inconclusive"
+			r.Trials = append(r.Trials,t)
+			continue
 		}
 		var wg sync.WaitGroup
 		for j := range t.Concurrent {
@@ -233,8 +243,20 @@ func show(w io.Writer,r Report, color bool) {
 	for i,t:=range r.Trials {
 		b,bok:=count(t.Baseline)
 		c,cok:=count(t.Concurrent)
+		if len(t.Concurrent)==0 {
+			fmt.Fprintf(w,"  Lap %d    concurrent phase skipped (invalid baseline)\n",i+1)
+			for _, obs := range t.Baseline {
+				if obs.Error != "" {fmt.Fprintf(w,"           %s\n",obs.Error); break}
+			}
+			continue
+		}
 		if !bok || !cok {
 			fmt.Fprintf(w,"  Lap %d    %s (invalid observation)\n",i+1,t.Outcome)
+			for _, group := range [][]Observation{t.Baseline,t.Concurrent} {
+				for _, obs := range group {
+					if obs.Error != "" {fmt.Fprintf(w,"           %s\n",obs.Error); break}
+				}
+			}
 			continue
 		}
 		fmt.Fprintf(w,"  Lap %d    baseline %d/%d | concurrent %d/%d | %s\n",i+1,b,len(t.Baseline),c,len(t.Concurrent),t.Outcome)
@@ -266,6 +288,7 @@ func run(ctx context.Context,args []string,out,errOut io.Writer,color bool) int 
 	flags:=flag.NewFlagSet(args[0],flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	asJSON:=flags.Bool("json",false,"emit JSON only")
+	strict:=flags.Bool("strict",false,"exit 1 for candidates or 3 for inconclusive results")
 	var c Config
 	flags.IntVar(&c.Requests,"requests",4,"requests per trial (2–8)")
 	flags.IntVar(&c.Rounds,"rounds",3,"trial pairs (1–3)")
@@ -308,6 +331,14 @@ func run(ctx context.Context,args []string,out,errOut io.Writer,color bool) int 
 		if err:=e.Encode(value);err!=nil {fmt.Fprintln(errOut,err);return 2}
 	} else {
 		for _,r:=range reports {show(out,r,color)}
+	}
+	if *strict {
+		for _, r := range reports {
+			if r.Verdict == "candidate" || r.Verdict == "repeated_candidate" {return 1}
+		}
+		for _, r := range reports {
+			if r.Verdict == "inconclusive" {return 3}
+		}
 	}
 	return 0
 }

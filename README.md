@@ -2,6 +2,8 @@
 
 # Overtake
 
+[![Go CI](https://github.com/AmpedWasTaken/Overtake/actions/workflows/ci.yml/badge.svg)](https://github.com/AmpedWasTaken/Overtake/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **Some requests aren't meant to win.**
 
 A small, dependency-free Go CLI for testing HTTP race-condition candidates against local application fixtures. Overtake compares a sequential baseline with concurrent requests and evaluates an explicit application-level success condition instead of assuming that HTTP 200 means a vulnerability.
@@ -33,7 +35,7 @@ The demo starts an ephemeral loopback server and compares a deliberately non-ato
 
 The endpoint must accept POST JSON and return a top-level boolean (default: accepted) indicating whether the intended state-changing operation actually succeeded. It must use X-Overtake-Trial as an isolated, fresh test resource identifier for each trial, and permit at most one success per identifier. This is a test contract, not a header that ordinary applications automatically understand.
 
-Use --field to select the boolean and --body to provide JSON. The CLI only accepts literal loopback addresses, does not use proxies, refuses redirects, limits requests and rounds, and applies request timeouts. Use disposable state. It is not a general-purpose remote scanner.
+Use `--field` to select the boolean and `--body` to provide JSON. The fixture should use HTTP 2xx for accepted requests and HTTP 2xx or 409 for rejected requests. Authentication failures, rate limits, redirects, contradictory status/boolean pairs, duplicate success fields, malformed JSON and other unexpected statuses are treated as invalid observations. If the sequential baseline does not produce exactly one success, the concurrent phase is skipped. The CLI only accepts literal loopback addresses, does not use proxies, refuses redirects, limits requests and rounds, and applies request timeouts. Use disposable state. It is not a general-purpose remote scanner.
 
 ## Reading results
 
@@ -44,9 +46,21 @@ Use --field to select the boolean and --body to provide JSON. The CLI only accep
 
 Candidates require manual verification against authoritative server-side state. Scheduling and application behavior affect reproducibility. The current version does not implement specialized packet synchronization or automatic vulnerability confirmation.
 
-Use --json for structured evidence. It omits response bodies and the banner. The terminal banner supports NO_COLOR and automatically disables ANSI styling for redirected output.
+Use `--json` for structured evidence. It omits response bodies, URL query strings and the banner. Avoid putting secrets in URL paths or field names. The terminal banner supports NO_COLOR and automatically disables ANSI styling for redirected output.
 
 ## Scope
 
 Designed for controlled local regression testing and education. Only test services and data you own or have explicit permission to test.
 
+
+## Automation
+
+Use `--strict` to opt into meaningful CI exit codes: 0 = not observed, 1 = candidate, 2 = invalid input or execution error, 3 = inconclusive. Without it, a completed report exits 0 regardless of verdict. The demo intentionally exercises a candidate, so do not use strict mode for a normal demo smoke test.
+
+## Build and verification
+
+The CI workflow runs vet, race-enabled tests, and native builds on Linux, Windows and macOS. Download the corresponding executable from a successful Actions run. These are CI artifacts, not signed releases.
+
+Overtake detects application-level logical races, not Go memory races. The Go race detector verifies Overtake's own implementation, independently of the HTTP experiment.
+
+See [the methodology](docs/methodology.md) for the test contract and limitations. Licensed under [MIT](LICENSE).
