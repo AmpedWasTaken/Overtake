@@ -4,3 +4,6 @@
 /Overtake.exe
 *.test
 coverage.out
+/build/
+/dist/
+*.prof
