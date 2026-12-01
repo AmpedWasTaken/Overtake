@@ -16,18 +16,7 @@ jobs:
           go-version: stable
           cache: false
       - run: go vet ./...
-      - run: go test -run '^
-      - run: go test -race '-coverprofile=coverage.out' ./...
-      - run: go build -trimpath -o overtake${{ runner.os == 'Windows' && '.exe' || '' }} .
-      - run: go run . demo --json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: overtake-${{ runner.os }}-${{ runner.arch }}
-          path: |
-            overtake
-            overtake.exe
-          if-no-files-found: error
- -bench BenchmarkParseSuccess -benchmem ./...
+      - run: go test -run '^$' -bench BenchmarkParseSuccess -benchmem ./...
       - run: go test -race '-coverprofile=coverage.out' ./...
       - run: go build -trimpath -o overtake${{ runner.os == 'Windows' && '.exe' || '' }} .
       - run: go run . demo --json

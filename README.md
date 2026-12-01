@@ -67,7 +67,7 @@ Use `--strict` to opt into meaningful CI exit codes: 0 = not observed, 1 = candi
 
 ## Build and verification
 
-The CI workflow uses the stable Go toolchain to run vet, race-enabled tests, and native builds on Linux, Windows and macOS. Download the corresponding executable from a successful Actions run. These are CI artifacts, not signed releases. The [Package binaries workflow](https://github.com/AmpedWasTaken/Overtake/actions/workflows/package.yml) can also produce ZIP and tar.gz archives for Linux, macOS and Windows (amd64 and arm64), with a SHA256SUMS manifest. Packaging can be triggered manually or by a version tag; it does not automatically publish a GitHub Release. Verify checksums against the manifest before using downloaded artifacts.
+The CI workflow uses the stable Go toolchain to run vet, race-enabled tests, and native builds on Linux, Windows and macOS. Download the corresponding executable from a successful Actions run. These are CI artifacts, not signed releases. The [Package binaries workflow](https://github.com/AmpedWasTaken/Overtake/actions/workflows/package.yml) can also produce ZIP and tar.gz archives for Linux, macOS and Windows (amd64 and arm64), with a SHA256SUMS manifest. Packaging can be triggered manually, by a version tag, or by changes to the packaging workflow on main; it does not automatically publish a GitHub Release. Verify checksums against the manifest before using downloaded artifacts.
 
 Overtake detects application-level logical races, not Go memory races. The Go race detector verifies Overtake's own implementation, independently of the HTTP experiment.
 
