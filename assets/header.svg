@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-labelledby="title desc">
+  <title id="title">Overtake — HTTP Race Condition Scanner</title>
+  <desc id="desc">Red racing stripes and a bold italic Overtake wordmark on a dark background. Some requests aren't meant to win.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#111316"/>
+      <stop offset="1" stop-color="#090a0c"/>
+    </linearGradient>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#ff5559"/>
+      <stop offset="1" stop-color="#e52c36"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1200" height="320" rx="14"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="320" fill="url(#bg)"/>
+    <path d="M920 -30 780 320H830L970 -30ZM995 -30 855 320H905L1045 -30ZM1070 -30 930 320H980L1120 -30ZM1145 -30 1005 320H1055L1195 -30Z" fill="#ef4444" opacity=".055"/>
+    <path d="M1060 -30 920 320M1135 -30 995 320M1210 -30 1070 320" fill="none" stroke="#ef4444" stroke-width="1" opacity=".18"/>
+    <path d="M1167 0H1200V12H1162Z" fill="#ef4444"/>
+    <path d="M64 63H107L76 139H33ZM118 63H161L130 139H87Z" fill="url(#red)" transform="translate(27 0)"/>
+    <text x="204" y="126" fill="#f7f7f8" font-family="Arial, Helvetica, sans-serif" font-size="78" font-weight="800" font-style="italic" letter-spacing="-2">OVERTAKE</text>
+    <text x="64" y="185" fill="#c9cbd0" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="500">HTTP Race Condition Scanner</text>
+    <path d="M64 208H740" stroke="#2b2d32"/>
+    <text x="64" y="246" fill="#a1a1aa" font-family="Arial, Helvetica, sans-serif" font-size="19">Some requests aren't meant to win.</text>
+    <circle cx="68" cy="282" r="3" fill="#ef4444"/>
+    <text x="82" y="286" fill="#9a9da4" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" letter-spacing="2.2">GO  /  OPEN SOURCE  /  SECURITY TESTING</text>
+    <path d="M0 318H1200" stroke="#ef4444" stroke-opacity=".35" stroke-width="2"/>
+  </g>
+  <rect x=".5" y=".5" width="1199" height="319" rx="14" fill="none" stroke="#292b30"/>
+</svg>

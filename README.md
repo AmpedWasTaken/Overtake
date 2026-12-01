@@ -1,4 +1,4 @@
-<p align="left"><img src="assets/wordmark.svg" alt="Overtake" width="300"></p>
+<p align="center"><img src="assets/header.svg" alt="Overtake | HTTP Race Condition Scanner" width="100%"></p>
 
 # Overtake
 
