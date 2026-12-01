@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "0.2.0"
+const version = "0.3.0"
 const maxBody = 64 << 10
 
 type Config struct {
@@ -29,6 +29,8 @@ type Config struct {
 	Field string
 	Requests int
 	Rounds int
+	Authorized bool
+	Timeout time.Duration
 }
 
 type Observation struct {
@@ -50,17 +52,28 @@ type Report struct {
 	Field string `json:"success_field"`
 	Trials []Trial `json:"trials"`
 	Verdict string `json:"verdict"`
+	Summary Summary `json:"summary"`
+}
+
+type Summary struct {
+	CandidateTrials int `json:"candidate_trials"`
+	CleanTrials int `json:"not_observed_trials"`
+	InconclusiveTrials int `json:"inconclusive_trials"`
+	RequestsAttempted int `json:"requests_attempted"`
 }
 
 func validate(c Config) error {
 	u, err := url.Parse(c.URL)
-	if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" ||
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" ||
 		(u.Scheme != "http" && u.Scheme != "https") {
 		return errors.New("expected an HTTP(S) URL without credentials or fragment")
 	}
 	ip := net.ParseIP(u.Hostname())
-	if ip == nil || !ip.IsLoopback() {
-		return errors.New("Overtake accepts literal loopback addresses only (127.0.0.1 or [::1])")
+	if (ip == nil || !ip.IsLoopback()) && !c.Authorized {
+		return errors.New("non-loopback URL requires --authorized: confirm explicit permission for state-changing tests")
+	}
+	if c.Timeout < 0 || c.Timeout > 30*time.Second {
+		return errors.New("timeout must not exceed 30 seconds")
 	}
 	if c.Requests < 2 || c.Requests > 8 || c.Rounds < 1 || c.Rounds > 3 {
 		return errors.New("requests must be 2–8 and rounds 1–3")
@@ -95,7 +108,7 @@ func observe(ctx context.Context, client *http.Client, c Config, id string) (o O
 	defer resp.Body.Close()
 	o.Status = resp.StatusCode
 	if (resp.StatusCode < 200 || resp.StatusCode >= 300) && resp.StatusCode != http.StatusConflict {
-		o.Error = "unexpected HTTP status (expected 2xx or 409)"
+		o.Error = fmt.Sprintf("unexpected HTTP status %d (expected 2xx or 409)", resp.StatusCode)
 		return
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
@@ -156,7 +169,9 @@ func scan(ctx context.Context, c Config) (Report, error) {
 	transport := &http.Transport{Proxy:nil, MaxConnsPerHost:c.Requests,
 		IdleConnTimeout:5*time.Second}
 	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport:transport, Timeout:5*time.Second,
+	timeout := c.Timeout
+	if timeout == 0 {timeout = 5*time.Second}
+	client := &http.Client{Transport:transport, Timeout:timeout,
 		CheckRedirect:func(*http.Request, []*http.Request) error {return http.ErrUseLastResponse}}
 	candidates, clean := 0, 0
 	for i:=0; i<c.Rounds; i++ {
@@ -192,6 +207,14 @@ func scan(ctx context.Context, c Config) (Report, error) {
 		case "not_observed": clean++
 		}
 		r.Trials=append(r.Trials,t)
+	}
+	for _, t := range r.Trials {
+		r.Summary.RequestsAttempted += len(t.Baseline)+len(t.Concurrent)
+		switch t.Outcome {
+		case "candidate": r.Summary.CandidateTrials++
+		case "not_observed": r.Summary.CleanTrials++
+		default: r.Summary.InconclusiveTrials++
+		}
 	}
 	switch {
 	case candidates>=2: r.Verdict="repeated_candidate"
@@ -267,7 +290,17 @@ func show(w io.Writer,r Report, color bool) {
 		if v=="not_observed" {code="32"} else if strings.Contains(v,"candidate") {code="31"}
 		v="\x1b["+code+"m"+v+"\x1b[0m"
 	}
-	fmt.Fprintf(w,"  Result   %s\n\n",v)
+	fmt.Fprintf(w,"  Result   %s\n",v)
+	fmt.Fprintf(w,"  Summary  %d candidate | %d not observed | %d inconclusive | %d requests\n",r.Summary.CandidateTrials,r.Summary.CleanTrials,r.Summary.InconclusiveTrials,r.Summary.RequestsAttempted)
+	switch r.Verdict {
+	case "candidate","repeated_candidate":
+		fmt.Fprintln(w,"  Next     Verify the result against authoritative server-side state.")
+	case "not_observed":
+		fmt.Fprintln(w,"  Next     No candidate observed in these trials; not proof of safety.")
+	default:
+		fmt.Fprintln(w,"  Next     Review the baseline, response contract and errors before retesting.")
+	}
+	fmt.Fprintln(w)
 }
 
 func run(ctx context.Context,args []string,out,errOut io.Writer,color bool) int {
@@ -275,6 +308,7 @@ func run(ctx context.Context,args []string,out,errOut io.Writer,color bool) int 
 		banner(out,color)
 		fmt.Fprintln(out,"  Usage: overtake demo | scan --url URL [--json] | version")
 		fmt.Fprintln(out,"  Run 'overtake scan --help' for flags.")
+		fmt.Fprintln(out,"  Remote tests require explicit permission and --authorized.")
 		return 0
 	}
 	if args[0]=="version" || args[0]=="--version" {
@@ -290,12 +324,16 @@ func run(ctx context.Context,args []string,out,errOut io.Writer,color bool) int 
 	asJSON:=flags.Bool("json",false,"emit JSON only")
 	strict:=flags.Bool("strict",false,"exit 1 for candidates or 3 for inconclusive results")
 	var c Config
+	var dryRun bool
+	flags.DurationVar(&c.Timeout,"timeout",5*time.Second,"per-request timeout (up to 30s)")
 	flags.IntVar(&c.Requests,"requests",4,"requests per trial (2–8)")
 	flags.IntVar(&c.Rounds,"rounds",3,"trial pairs (1–3)")
 	c.Body="{}"
 	c.Field="accepted"
 	if args[0]=="scan" {
-		flags.StringVar(&c.URL,"url","","local HTTP(S) test endpoint")
+		flags.StringVar(&c.URL,"url","","authorized HTTP(S) test endpoint")
+		flags.BoolVar(&c.Authorized,"authorized",false,"confirm permission to test this exact URL and disposable state")
+		flags.BoolVar(&dryRun,"dry-run",false,"validate configuration and print request budget without network access")
 		flags.StringVar(&c.Body,"body","{}","JSON request body")
 		flags.StringVar(&c.Field,"field","accepted","top-level boolean success field")
 	}
@@ -304,6 +342,16 @@ func run(ctx context.Context,args []string,out,errOut io.Writer,color bool) int 
 		return 2
 	}
 	if flags.NArg()!=0 {fmt.Fprintln(errOut,"unexpected positional argument");return 2}
+	if dryRun {
+		if err := validate(c); err != nil {fmt.Fprintln(errOut,err);return 2}
+		if *asJSON {
+			if err := json.NewEncoder(out).Encode(map[string]any{"dry_run":true,"max_requests":2*c.Requests*c.Rounds,"timeout":c.Timeout.String()});err!=nil {return 2}
+		} else {
+			banner(out,color)
+			fmt.Fprintf(out,"  DRY RUN: configuration valid; no requests sent.\n  Maximum requests: %d | per-request timeout: %s\n",2*c.Requests*c.Rounds,c.Timeout)
+		}
+		return 0
+	}
 	if !*asJSON {banner(out,color)}
 	var reports []Report
 	if args[0]=="demo" {
