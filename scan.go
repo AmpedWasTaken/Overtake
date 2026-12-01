@@ -170,8 +170,8 @@ func scan(ctx context.Context, cfg Config) (Report, error) {
 	report.Target = target.String()
 
 	transport := &http.Transport{
-		Proxy:            nil,
-		MaxConnsPerHost:  cfg.Requests,
+		Proxy:           nil,
+		MaxConnsPerHost: cfg.Requests,
 		IdleConnTimeout: 5 * time.Second,
 	}
 	defer transport.CloseIdleConnections()
